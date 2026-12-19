@@ -1,0 +1,15 @@
+__pycache__/
+*.pyc
+*.pyo
+*.pyd
+.venv/
+venv/
+env/
+.env
+celery_broker.sqlite
+celery_results.sqlite
+*.log
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
