@@ -13,10 +13,6 @@ from app.infrastructure.db.models import (
 )
 
 
-def _vec_to_str(vec: List[float]) -> str:
-    return "[" + ",".join(str(float(x)) for x in vec) + "]"
-
-
 def _parse_vector(val) -> Optional[List[float]]:
     if val is None:
         return None
@@ -55,9 +51,6 @@ class PostgresUserRepository(IUserRepository):
         return [self._to_entity(m) for m in result.scalars().all()]
 
     async def create(self, user: UserEntity) -> UserEntity:
-        emb_str = (
-            _vec_to_str(user.embedding) if user.embedding is not None else None
-        )
         sql = text(
             """
             INSERT INTO users1 (name, age, gender, region, budget, strategy, embedding)
@@ -74,7 +67,7 @@ class PostgresUserRepository(IUserRepository):
                 "region": user.region,
                 "budget": user.budget,
                 "strategy": user.strategy,
-                "emb": emb_str,
+                "emb": user.embedding,   # list, не str
             },
         )
         await self.session.commit()
@@ -91,15 +84,11 @@ class PostgresUserRepository(IUserRepository):
         )
 
     async def update(self, user: UserEntity) -> Optional[UserEntity]:
-        emb_str = (
-            _vec_to_str(user.embedding) if user.embedding is not None else None
-        )
         sql = text(
             """
             UPDATE users1
             SET name = :name, age = :age, gender = :gender, region = :region,
-                budget = :budget, strategy = :strategy,
-                embedding = CAST(:emb AS vector)
+                budget = :budget, strategy = :strategy, embedding = CAST(:emb AS vector)
             WHERE user_id = :uid
             RETURNING user_id, name, age, gender, region, budget, strategy, embedding
             """
@@ -114,7 +103,7 @@ class PostgresUserRepository(IUserRepository):
                 "region": user.region,
                 "budget": user.budget,
                 "strategy": user.strategy,
-                "emb": emb_str,
+                "emb": user.embedding,   # list, не str
             },
         )
         await self.session.commit()
@@ -151,7 +140,7 @@ class PostgresUserRepository(IUserRepository):
             "WHERE user_id = :uid"
         )
         await self.session.execute(
-            stmt, {"vec": _vec_to_str(embedding), "uid": user_id}
+            stmt, {"vec": embedding, "uid": user_id}   # list
         )
         await self.session.commit()
 
@@ -203,7 +192,7 @@ class PgVectorStockRepository(IStockRepository):
             """
         )
         result = await self.session.execute(
-            sql, {"u_vec": _vec_to_str(user_embedding), "lim": limit}
+            sql, {"u_vec": user_embedding, "lim": limit}   # list
         )
         entities: List[StockEntity] = []
         for row in result.mappings().all():
@@ -246,7 +235,7 @@ class PgVectorStockRepository(IStockRepository):
             "WHERE ticker = :t"
         )
         await self.session.execute(
-            stmt, {"vec": _vec_to_str(embedding), "t": ticker}
+            stmt, {"vec": embedding, "t": ticker}   # list
         )
         await self.session.commit()
 
