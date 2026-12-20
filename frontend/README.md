@@ -1,166 +1,174 @@
 # Stock Forecast + Recommender
 
-
-- backend/ — FastAPI, SQLAlchemy, PostgreSQL + pgvector, Celery, yfinance
-- frontend/ — Swagger UI, который FastAPI отдаёт автоматически
-   всё взаимодействие через http://localhost:8000/docs)
+* `backend/` — FastAPI, SQLAlchemy, PostgreSQL + pgvector, Celery, yfinance
+* `frontend/` — Swagger UI, который FastAPI отдаёт автоматически (взаимодействие через `http://localhost:8000/docs`)
 
 ## Стек
 
-- FastAPI, Uvicorn, Pydantic
-- PostgreSQL 16 + pgvector (Docker-образ pgvector/pgvector:pg16)
-- SQLAlchemy 2.x (sync + async), asyncpg, psycopg2
-- dependency-injector
-- Celery + Celery Beat (SQLite-broker, для расписания)
-- yfinance, pandas
-- scipy, numpy (обучение эмбеддингов)
-- Docker, docker compose
+* FastAPI, Uvicorn, Pydantic
+* PostgreSQL 16 + pgvector (`pgvector/pgvector:pg16`)
+* SQLAlchemy 2.x (sync + async), asyncpg, psycopg2
+* dependency-injector
+* Celery + Celery Beat (SQLite-broker)
+* yfinance, pandas, scipy, numpy
+* Docker, docker compose
 
 ## Требования
 
-- Python 3.11+ (проверено на 3.12)
-- Docker Desktop для Windows
-- Git
+* Python 3.11+ (проверено на 3.12)
+* Docker Desktop для Windows
+* Git
 
-Docker Desktop требует функцию Windows "Virtual Machine Platform".
-Если при установке Docker выдаст ошибку про Virtual Machine Platform —
-выполни в PowerShell от имени администратора:
+Если при установке Docker Desktop возникает ошибка про `Virtual Machine Platform`, выполните в PowerShell от имени администратора и перезагрузите ПК:
 
+```powershell
 dism.exe /online /enable-feature /featurename:VirtualMachinePlatform /all /norestart
 dism.exe /online /enable-feature /featurename:Microsoft-Windows-Subsystem-Linux /all /norestart
+```
 
-и перезагрузи компьютер.
+> **Важно про порт 5432:** Docker-контейнер Postgres проброшен на хост-порт `5433`, чтобы не конфликтовать с локальным PostgreSQL на порту `5432`. Все строки подключения в `.env` используют `5433`.
 
-ВАЖНО ПРО ПОРТ 5432. Docker-контейнер Postgres проброшен на хост-порт 5433,
-а не 5432. Это сделано намеренно: если на машине уже стоит локальный
-PostgreSQL (он занимает 5432), конфликта не будет. Все строки подключения
-в .env используют 5433.
+---
 
 ## Запуск с нуля
 
-Все команды — в PowerShell.
+Все команды выполняются в PowerShell.
 
-### 1. Клонировать и перейти в backend
+### 1. Клонировать репозиторий и перейти в `backend`
 
-git clone https://github.com/asfg67976-lang/stock-recommender.git
+```powershell
+git clone https://github.com
 cd stock-recommender\backend
+```
 
-### 2. Создать и активировать venv
+### 2. Создать и активировать `venv`
 
+```powershell
 python -m venv venv
 .\venv\Scripts\Activate.ps1
+```
 
-Если PowerShell ругается на политику выполнения:
+Если PowerShell блокирует выполнение скриптов (подтвердите `Y`):
 
+```powershell
 Set-ExecutionPolicy -Scope CurrentUser -ExecutionPolicy RemoteSigned
-
-подтверди Y. В приглашении появится (venv).
+```
 
 ### 3. Установить зависимости
 
+```powershell
 python -m pip install --upgrade pip
 python -m pip install -r requirements.txt
+```
 
-Проверка:
+Проверка установки (должно вывести `OK`):
 
+```powershell
 python -c "import dependency_injector, celery, fastapi, sqlalchemy, asyncpg, pgvector, yfinance, scipy, numpy, greenlet; print('OK')"
+```
 
-Должно вывести OK.
+### 4. Создать `.env`
 
-### 4. Создать .env
-
+```powershell
 Copy-Item .env.example .env
 Get-Content .env
+```
 
-Внутри должно быть:
+Ожидаемое содержимое `.env`:
 
+```env
 DATABASE_URL=postgresql+psycopg2://postgres:postgres@localhost:5433/stocks
 DATABASE_URL_ASYNC=postgresql+asyncpg://postgres:postgres@localhost:5433/stocks
+```
 
 ### 5. Поднять базу данных
 
-Docker Desktop должен быть запущен (иконка кита в трее зелёная).
+Убедитесь, что Docker Desktop запущен, и поднимите контейнер:
 
+```powershell
 docker compose up -d db
 docker compose ps
+```
 
-Дождись статуса "db ... Up (healthy)". Первый раз скачивается образ
-pgvector/pgvector:pg16 — это 1–2 минуты.
+Дождитесь статуса `db ... Up (healthy)` (при первом запуске скачивание образа займёт 1–2 минуты).
 
-### 6. Создать расширение pgvector и таблицы (один раз)
+### 6. Создать расширение `pgvector` и таблицы (один раз)
 
-Порядок важен: сначала расширение, потом таблицы.
+**Шаг 1 — активировать расширение `vector`:**
 
+```powershell
 docker compose exec db psql -U postgres -d stocks -c "CREATE EXTENSION IF NOT EXISTS vector;"
+```
 
-Проверить:
+Проверить список расширений (должна быть строка `vector`):
 
+```powershell
 docker compose exec db psql -U postgres -d stocks -c "\dx"
+```
 
-В списке должна быть строка vector.
+**Шаг 2 — создать таблицы:**
 
-Теперь таблицы:
-
+```powershell
 python -c "import asyncio; from app.infrastructure.database import ensure_pgvector_extension; asyncio.run(ensure_pgvector_extension())"
 python -c "from app.infrastructure.db.connection import init_db; init_db()"
+```
 
-Проверить:
+Проверить список таблиц (ожидается 5 таблиц: `stocks`, `time_series`, `stock_forecasts`, `users1`, `user_actions`):
 
+```powershell
 docker compose exec db psql -U postgres -d stocks -c "\dt"
-
-Ожидаешь 5 таблиц: stocks, time_series, stock_forecasts, users1, user_actions.
+```
 
 ### 7. Запустить FastAPI
 
+```powershell
 python -m uvicorn app.main:app --reload
+```
 
-В логах:
-
-INFO:     Uvicorn running on http://127.0.0.1:8000 (Press CTRL+C to quit)
-INFO:     Application startup complete.
-
-Открой http://localhost:8000/docs. Это окно не закрывай — API работает,
-пока оно открыто.
+После появления строки `Uvicorn running on http://127.0.0.1:8000` откройте `http://localhost:8000/docs` (не закрывайте окно терминала, пока работаете с API).
 
 ### 8. (Опционально) Celery для расписания
 
-Нужно только для автоматической синхронизации по расписанию (пн–пт 21:30 UTC).
-Для ручного запуска через Swagger не требуется.
+Нужно только для автоматической синхронизации по расписанию (пн–пт 21:30 UTC). Для ручного запуска через Swagger не требуется.
 
-В двух новых окнах PowerShell:
+В двух новых окнах PowerShell перейдите в проект и активируйте окружение:
 
-cd C:\...\stock-recommender\backend
+```powershell
+cd stock-recommender\backend
 .\venv\Scripts\Activate.ps1
+```
 
-Окно B — worker (на Windows обязателен --pool=solo):
+**Окно B — worker (на Windows обязателен `--pool=solo`):**
 
+```powershell
 python -m celery -A app.infrastructure.scheduler.celery_app worker -l info --pool=solo
+```
 
-Окно C — beat:
+**Окно C — beat:**
 
+```powershell
 python -m celery -A app.infrastructure.scheduler.celery_app beat -l info
+```
+---
 
 ## Первичная загрузка данных
 
-Открой http://localhost:8000/docs и выполни по порядку.
+Откройте `http://localhost:8000/docs` и выполните запросы по порядку:
 
-### 1. POST /api/market/sync -> Execute
+### 1. `POST /api/market/sync` -> Execute
 
-Загрузка ~47 тикеров x 20 лет из yfinance. Займёт 3–10 минут, иногда дольше
-(yfinance может троттлить). В окне uvicorn пойдут логи
-"успешно записано/обновлено записей: N".
+Загружает ~47 тикеров за 20 лет из `yfinance` (занимает 3–10 минут). Проверка количества записей (ожидается `47` и `~235 000`):
 
-Проверка:
-
+```powershell
 docker compose exec db psql -U postgres -d stocks -c "SELECT count(*) FROM stocks;"
 docker compose exec db psql -U postgres -d stocks -c "SELECT count(*) FROM time_series;"
+```
 
-Ожидаешь 47 и ~235 000 соответственно.
+### 2. `POST /api/v1/users/` -> Execute
 
-### 2. POST /api/v1/users/ -> Execute
+Тело запроса (минимальный бюджет `$1,000`, запомните `id` из ответа):
 
-Тело:
-
+```json
 {
   "name": "Алексей",
   "age": 25,
@@ -169,148 +177,183 @@ docker compose exec db psql -U postgres -d stocks -c "SELECT count(*) FROM time_
   "budget": 50000,
   "strategy": "Агрессивная"
 }
+```
 
-Минимальный бюджет $1,000. Запомни id из ответа.
+### 3. `POST /api/v1/recommendations/actions` -> 3–5 раз
 
-### 3. POST /api/v1/recommendations/actions -> 3–5 раз
+Отправьте несколько запросов с разными тикерами из `TRACKED_TICKERS` (тикер уже должен быть загружен в `stocks`):
 
-С разными тикерами из TRACKED_TICKERS:
-
+```json
 {"user_id": 1, "ticker": "AAPL", "action_type": "buy", "weight": 1.0}
+```
+
+```json
 {"user_id": 1, "ticker": "MSFT", "action_type": "buy", "weight": 0.8}
+```
+
+```json
 {"user_id": 1, "ticker": "NVDA", "action_type": "view", "weight": 0.5}
+```
 
-Тикер должен существовать в stocks (то есть sync уже прошёл).
+### 4. `POST /api/v1/recommendations/retrain` -> Execute
 
-### 4. POST /api/v1/recommendations/retrain -> Execute
+Обучает 3-мерные эмбеддинги (SLSQP) для пользователей и акций (до этого шага рекомендатор возвращает только `CASH`-портфель).
 
-Обучает 3-мерные эмбеддинги (SLSQP) для всех пользователей и акций.
-Этот шаг обязателен: до него stocks.embedding IS NULL, и рекомендатор
-возвращает только CASH-портфель.
+### 5. `GET /api/v1/recommendations/1/portfolios` -> Execute
 
-### 5. GET /api/v1/recommendations/1/portfolios -> Execute
+Возвращает 2 портфеля: **«Векторный Топ-Выбор»** и **«Межсекторальный Геометрический»** (или **«Векторный Консервативный»** для стратегии «Консервативная»).
 
-Вернёт 2 портфеля: "Векторный Топ-Выбор" и "Межсекторальный Геометрический"
-(или "Векторный Консервативный" для стратегии "Консервативная").
+---
 
 ## Эндпоинты
 
-Market data (/api/market):
-- GET  /api/market/series — последние 100 точек временных рядов
-- POST /api/market/sync — синхронизация yfinance
-- POST /api/market/clear — очистить stocks + time_series
+**Market data (`/api/market`):**
 
-Users (/api/v1/users):
-- POST   /api/v1/users/
-- GET    /api/v1/users/
-- GET    /api/v1/users/{user_id}
-- PUT    /api/v1/users/{user_id}
-- DELETE /api/v1/users/{user_id}
+* `GET /api/market/series` — последние 100 точек временных рядов
+* `POST /api/market/sync` — синхронизация `yfinance`
+* `POST /api/market/clear` — очистить `stocks` и `time_series`
 
-Recommendations (/api/v1/recommendations):
-- GET  /api/v1/recommendations/{user_id}/portfolios
-- POST /api/v1/recommendations/actions
-- POST /api/v1/recommendations/retrain
+**Users (`/api/v1/users`):**
 
-Health:
-- GET /health
+* `POST /api/v1/users/`
+* `GET /api/v1/users/`
+* `GET /api/v1/users/{user_id}`
+* `PUT /api/v1/users/{user_id}`
+* `DELETE /api/v1/users/{user_id}`
+
+**Recommendations (`/api/v1/recommendations`):**
+
+* `GET /api/v1/recommendations/{user_id}/portfolios`
+* `POST /api/v1/recommendations/actions`
+* `POST /api/v1/recommendations/retrain`
+
+**Health:**
+
+* `GET /health`
+
+---
 
 ## Полезные команды
 
-# Все таблицы
+Список всех таблиц:
+
+```powershell
 docker compose exec db psql -U postgres -d stocks -c "\dt"
+```
 
-# Структура таблицы
+Структура таблицы `stocks`:
+
+```powershell
 docker compose exec db psql -U postgres -d stocks -c "\d stocks"
+```
 
-# Последние 20 точек по AAPL
+Последние 20 точек по `AAPL`:
+
+```powershell
 docker compose exec db psql -U postgres -d stocks -c "SELECT t.timestamp, t.value FROM time_series t JOIN stocks s ON t.stock_id=s.id WHERE s.ticker='AAPL' ORDER BY t.timestamp DESC LIMIT 20;"
+```
 
-# Проверить pgvector
+Проверка работы `pgvector`:
+
+```powershell
 docker compose exec db psql -U postgres -d stocks -c "SELECT '[1,2,3]'::vector <=> '[3,2,1]'::vector;"
+```
 
-# Остановить контейнеры (данные сохраняются)
+Остановить контейнеры (данные сохраняются):
+
+```powershell
 docker compose down
+```
 
-# Полный сброс (удаляет данные)
+Полный сброс (удаляет данные и volume):
+
+```powershell
 docker compose down -v
+```
+
+---
 
 ## Типичные проблемы
 
-docker не распознаётся в PowerShell. Docker Desktop установлен, но его папка
-не в PATH. Если Docker Desktop запущен — добавь PATH один раз:
+### `docker` не распознаётся в PowerShell
 
+Добавьте путь к Docker Desktop в `PATH` на постоянной основе и перезапустите терминал:
+
+```powershell
 $dockerPath = "$env:LOCALAPPDATA\Programs\DockerDesktop\resources\bin"
 $currentPath = [Environment]::GetEnvironmentVariable('PATH', 'User')
 if ($currentPath -notlike "*$dockerPath*") {
     [Environment]::SetEnvironmentVariable('PATH', "$currentPath;$dockerPath", 'User')
 }
+```
 
-Закрой все окна PowerShell и открой новое. Обход на одну сессию:
+Или временно для текущей сессии PowerShell:
 
+```powershell
 $env:Path = "$env:LOCALAPPDATA\Programs\DockerDesktop\resources\bin;$env:Path"
+```
 
-ModuleNotFoundError: dependency_injector. Зависимости не установились
-в активную venv. Проверь:
+### `ModuleNotFoundError: dependency_injector`
 
+Зависимости не установлены в активную `venv`. Проверьте путь к интерпретатору (должен содержать `backend\venv`):
+
+```powershell
 python -c "import sys; print(sys.executable)"
+```
 
-Путь должен содержать backend\venv. Если нет — активируй venv и повтори
-pip install -r requirements.txt.
+### `ImportError: requires the Python 'greenlet' library`
 
-ImportError: requires the Python 'greenlet' library. Установи:
+Установите `greenlet` или `sqlalchemy[asyncio]`:
 
+```powershell
 python -m pip install greenlet
+```
 
-или:
+### `unknown type: public.vector` / `type "vector" does not exist`
 
-python -m pip install "sqlalchemy[asyncio]"
+Расширение ещё не создано (выполняйте строго по порядку):
 
-unknown type: public.vector / type "vector" does not exist. Расширение
-ещё не создано. Порядок:
-
+```powershell
 docker compose exec db psql -U postgres -d stocks -c "CREATE EXTENSION IF NOT EXISTS vector;"
 python -c "import asyncio; from app.infrastructure.database import ensure_pgvector_extension; asyncio.run(ensure_pgvector_extension())"
 python -c "from app.infrastructure.db.connection import init_db; init_db()"
+```
 
-На будущее: после docker compose down -v сначала создай расширение через
-psql, потом запускай Python-скрипты.
+### `ConnectionResetError` / `connection was closed` / `UnicodeDecodeError`
 
-ConnectionResetError / connection was closed. Обычно значит, что подключение
-ушло на локальный PostgreSQL (порт 5432) вместо Docker-базы. Проверь .env —
-там должен быть 5433.
+Подключение ушло на локальный PostgreSQL (порт `5432`) вместо Docker-базы. Проверьте, что в `.env` указан порт `5433`. Если порт верный, добавьте кодировку в `app/infrastructure/db/connection.py`:
 
-UnicodeDecodeError: 'utf-8' codec can't decode byte 0xc2. То же самое:
-подключение не к Docker-базе. Проверь порт в .env. Если порт верный, добавь
-в app/infrastructure/db/connection.py:
-
+```python
 engine = create_engine(DATABASE_URL, connect_args={"client_encoding": "utf8"})
+```
 
-celery не распознаётся / worker падает на Windows. Запускай через python -m
-и обязательно с --pool=solo:
+### `celery` не распознаётся или падает на Windows
 
+Запускайте через `python -m` и обязательно с флагом `--pool=solo`:
+
+```powershell
 python -m celery -A app.infrastructure.scheduler.celery_app worker -l info --pool=solo
 python -m celery -A app.infrastructure.scheduler.celery_app beat -l info
+```
 
-Для ручной синхронизации через Swagger Celery не нужен — POST /api/market/sync
-выполняется синхронно в рамках HTTP-запроса.
+### `GET /recommendations/{id}/portfolios` возвращает только `CASH`-портфель
 
-GET /recommendations/{id}/portfolios возвращает только CASH-портфель.
-У акций нет эмбеддингов. Пройди шаги 2 -> 3 -> 4 -> 5 из раздела
-"Первичная загрузка данных".
+У акций нет эмбеддингов. Пройдите шаги 2–5 из раздела «Первичная загрузка данных».
 
-git commit просит email/name. Первый коммит не создаётся, пока Git не знает
-автора:
+### `git commit` просит `email` и `name`
 
+```powershell
 git config --global user.name "Твоё Имя"
 git config --global user.email "твой-email@example.com"
 git commit -m "Initial commit"
 git push -u origin main
+```
 
-
+---
 
 ## Структура репозитория
 
+```text
 stock-recommender/
 ├── README.md
 ├── backend/
@@ -329,6 +372,6 @@ stock-recommender/
 │   └── .dockerignore
 └── frontend/
     └── README.md
+```
 
-В git не попадают: venv/, .env, __pycache__/, celery_*.sqlite,
-данные БД (они в Docker volume backend_pgdata вне папки проекта).
+В Git не попадают: `venv/`, `.env`, `__pycache__/`, `celery_*.sqlite` и данные БД (хранятся в Docker volume `backend_pgdata` вне папки проекта).
