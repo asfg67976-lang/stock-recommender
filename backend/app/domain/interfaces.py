@@ -1,6 +1,7 @@
 from abc import ABC, abstractmethod
 from dataclasses import dataclass
 from typing import List, Optional, Tuple
+from app.domain.entities import TickerMetrics
 
 from app.domain.entities import (
     FetchParams, TimeSeriesPoint,
@@ -206,4 +207,9 @@ class IRecommenderService(ABC):
 
     @abstractmethod
     async def retrain_vectors(self) -> str:
+        pass
+
+class IAnalyticsRepository(ABC):
+    @abstractmethod
+    async def get_ticker_metrics(self) -> List[TickerMetrics]:
         pass

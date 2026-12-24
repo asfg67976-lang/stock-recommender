@@ -54,3 +54,13 @@ class StockEntity:
     downside_risk: float = 0.0
     is_tradable: bool = True
     cosine_similarity: float = 0.0
+
+
+@dataclass
+class TickerMetrics:
+    ticker: str
+    cagr: float
+    ann_vol: float
+    max_dd: float
+    sharpe: float
+    n_days: int

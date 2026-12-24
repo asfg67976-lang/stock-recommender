@@ -13,3 +13,4 @@ celery_results.sqlite
 .idea/
 .DS_Store
 Thumbs.db
+

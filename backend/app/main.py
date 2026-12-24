@@ -1,7 +1,10 @@
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
-
+from app.presentation.api.market_router import router as market_router
+from app.presentation.api.user_router import router as user_router
+from app.presentation.api.recommendation_router import rec_router
+from app.presentation.api.archetype_router import router as archetype_router
 from app.container import Container
 from app.infrastructure.database import ensure_pgvector_extension
 from app.infrastructure.db.connection import init_db
@@ -40,6 +43,7 @@ app.include_router(market_router)
 app.include_router(user_router)
 # Recommendations 
 app.include_router(rec_router)
+app.include_router(archetype_router)
 
 
 @app.get("/health", tags=["Health"])
